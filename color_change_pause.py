@@ -6,7 +6,7 @@
 # name = "Color Change Pause"
 # description = "Pick which color changes your printer pauses at, from a timeline docked in the Preview."
 # author = "lglasgow"
-# version = "0.1.3"
+# version = "0.1.4"
 # ///
 """Pause a multicolor print at chosen color changes.
 
@@ -44,6 +44,7 @@ SETTINGS = {
 SETTING_PREFIXES = tuple(SETTINGS)
 # Bambu uses 255 and 65535 for "unload"; Orca uses T1000 and up for nozzle control.
 MAX_FILAMENT = 200
+HEX_COLOR = re.compile(r"#[0-9A-Fa-f]{6}")
 
 
 class PlateChanged(Exception):
@@ -131,7 +132,10 @@ def split_list(text):
 
 
 def pause_command(setting, is_bambu):
-    lines = [l.strip() for l in setting.strip('"').replace("\\n", "\n").split("\n")]
+    # splitlines() also splits on a bare carriage return. A printer may treat that as a new line,
+    # so leaving one in would let the rest of the line run even while the pause is off.
+    text = setting.strip('"').replace("\\r", "\r").replace("\\n", "\n")
+    lines = [l.strip() for l in text.splitlines()]
     lines = [l for l in lines if l]
     # Orca placeholders are only expanded while slicing, so they can't be used here.
     if lines and not any(c in l for l in lines for c in "{["):
@@ -155,8 +159,11 @@ def insert_slots(path, plate, picked):
     """Add one slot per color change and record where each ended up."""
     temp = path + ".pauses"
     shift = 0
+    if os.path.lexists(temp):
+        os.remove(temp)
     try:
-        with open(path, "rb") as src, open(temp, "wb") as dst:
+        # "x" refuses to write through a link that someone else put at this path.
+        with open(path, "rb") as src, open(temp, "xb") as dst:
             for i, change in enumerate(plate["changes"]):
                 copy_bytes(src, dst, change["at"] - src.tell())
                 data = slot(i, plate["pause"], i in picked, plate["bambu"])
@@ -315,7 +322,7 @@ class Session:
                     "picked": sorted(plate["picked"]),
                     "changes": [{k: c[k] for k in ("layer", "from", "to", "minute", "where")}
                                 for c in plate["changes"]],
-                    "filaments": {str(i): {"color": item_at(plate["colors"], i, "#888888")[:7],
+                    "filaments": {str(i): {"color": safe_color(item_at(plate["colors"], i, "")),
                                            "type": item_at(plate["types"], i, "")} for i in used},
                 }
             return data
@@ -353,6 +360,12 @@ class Session:
 
 def item_at(items, index, default):
     return items[index] if index < len(items) and items[index] else default
+
+
+def safe_color(text):
+    """Colors come from the project file, so only a plain hex color reaches the page's CSS."""
+    match = HEX_COLOR.match(text)
+    return match[0] if match else "#888888"
 
 
 def enabled_in_process():

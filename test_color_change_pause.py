@@ -131,6 +131,22 @@ class Synthetic(Base):
         r = self.slice(self.file(gcode(bambu=False, pause=""))); self.assertEqual(r[0], "fail")
         self.assertEqual(self.m.pause_command("G4\\nM400 U1", True), ["G4", "M400 U1"])
 
+    def test_carriage_return_cannot_escape_an_off_slot(self):
+        for pause in ("M400 U1\rM104 S0", "M400 U1\\rM104 S0", "M400 U1\\r\\nM104 S0"):
+            p = self.file(gcode(pause=pause)); self.slice(p)
+            self.assertIn(b"\n;M400 U1\n;M104 S0\n", open(p, "rb").read())
+
+    def test_does_not_write_through_a_planted_link(self):
+        other = self.file(b"precious", "other.txt"); p = self.file(gcode())
+        os.symlink(other, p + ".pauses"); self.assertEqual(self.slice(p)[0], "ok")
+        self.assertEqual(open(other, "rb").read(), b"precious"); self.assertIn(b"COLOR_CHANGE_PAUSE", open(p, "rb").read())
+        self.assertFalse(os.path.islink(p)); self.assertFalse(os.path.lexists(p + ".pauses"))
+
+    def test_only_hex_colors_reach_the_page(self):
+        for text, want in (("#FF0000", "#FF0000"), ("#ff0000AA", "#ff0000"), ("url(//x", "#888888"), ("", "#888888")):
+            self.slice(self.file(gcode().replace(b"#FF0000", text.encode())))
+            self.assertEqual(self.s.view()["plate"]["filaments"]["0"]["color"], want)
+
     def test_single_color_untouched(self):
         src = gcode(order=(0, 0)); p = self.file(src); self.slice(p)
         self.assertEqual(open(p, "rb").read(), src); self.assertEqual(self.orca.panels, [])

@@ -40,6 +40,10 @@ If you close the panel, it comes back the next time you slice a plate with color
 
     python3 -W ignore -m unittest
 
+## Changes
+
+See the [changelog](CHANGELOG.md).
+
 ## License
 
 [MIT](LICENSE)
