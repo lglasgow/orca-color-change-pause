@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+<title>Color Change Pause</title>
+<rect width="512" height="512" rx="112" fill="#22364A"/>
+<rect x="124" y="96" width="108" height="55" rx="20" fill="#4DFFE6"/>
+<rect x="124" y="149" width="108" height="55" rx="20" fill="#0FBFA9"/>
+<rect x="124" y="202" width="108" height="55" rx="20" fill="#4DFFE6"/>
+<rect x="124" y="255" width="108" height="55" rx="20" fill="#0FBFA9"/>
+<rect x="124" y="308" width="108" height="55" rx="20" fill="#4DFFE6"/>
+<rect x="124" y="361" width="108" height="55" rx="20" fill="#0FBFA9"/>
+<rect x="280" y="96" width="108" height="55" rx="20" fill="#FFB04A"/>
+<rect x="280" y="149" width="108" height="55" rx="20" fill="#FF6A0A"/>
+<rect x="280" y="202" width="108" height="55" rx="20" fill="#FFB04A"/>
+<rect x="280" y="255" width="108" height="55" rx="20" fill="#FF6A0A"/>
+<rect x="280" y="308" width="108" height="55" rx="20" fill="#FFB04A"/>
+<rect x="280" y="361" width="108" height="55" rx="20" fill="#FF6A0A"/>
+</svg>

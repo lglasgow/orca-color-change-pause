@@ -1,3 +1,5 @@
+<img src="icon.svg" alt="" width="96">
+
 # Color Change Pause for OrcaSlicer
 
 Choose which color changes your printer pauses at, on a timeline docked under the Preview.
