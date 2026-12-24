@@ -5,6 +5,8 @@
 Choose which color changes your printer pauses at, on a timeline docked under the Preview.
 Needs OrcaSlicer 2.5 or later with plugin support (developed against 2.5.4).
 
+![The Color Change Pause panel: a timeline of 10 color changes, with a row for each one showing its filaments, layer and time](screenshot.png)
+
 ## Set up
 
 1. In OrcaSlicer, open **File > Plugins**, click **Install plugin** and choose `color_change_pause.py`.
