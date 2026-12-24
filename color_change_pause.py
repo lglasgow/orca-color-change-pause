@@ -6,7 +6,7 @@
 # name = "Color Change Pause"
 # description = "Pick which color changes your printer pauses at, from a timeline docked in the Preview."
 # author = "lglasgow"
-# version = "0.1.2"
+# version = "0.1.3"
 # ///
 """Pause a multicolor print at chosen color changes.
 
@@ -463,11 +463,16 @@ label { color: var(--orca-muted); font-size: 12px; }
 select { font-size: 12px; }
 .muted { color: var(--orca-muted); }
 #notice { margin: 0 0 8px; padding: 6px 8px; border: 1px solid var(--orca-accent); border-radius: 4px; }
-#track { position: relative; height: 34px; margin: 0 8px 12px; }
-#colors { position: absolute; inset: 11px 0; display: flex; border: 1px solid var(--orca-border); border-radius: 3px; overflow: hidden; }
-#colors i { display: block; min-width: 1px; }
-.dot { position: absolute; top: 9px; width: 16px; height: 16px; margin-left: -8px; padding: 0; border-radius: 50%;
-  border: 2px solid var(--orca-fg); background: var(--orca-bg); }
+#track { display: flex; margin-bottom: 8px; padding: 2px 10px 12px; overflow-x: auto; }
+/* Not to scale: the minimum width keeps neighboring dots apart, and the square root used for the
+   widths stops one long section from taking up most of the bar. */
+.seg { position: relative; min-width: 30px; height: 50px; }
+.seg i { position: absolute; inset: 11px 0 auto; height: 12px; border: solid var(--orca-border); border-width: 1px 0; }
+.seg small { position: absolute; top: 36px; left: 0; transform: translateX(-50%); color: var(--orca-muted); font-size: 11px; white-space: nowrap; }
+.dot { position: absolute; left: 0; top: 9px; width: 16px; height: 16px; margin-left: -8px; padding: 0; border-radius: 50%;
+  border: 2px solid var(--orca-fg); background: var(--orca-bg); cursor: pointer; }
+/* A larger click target than the visible dot. */
+.dot::after { content: ""; position: absolute; inset: -9px -7px; }
 .dot.on { background: var(--orca-accent); height: 34px; top: 0; border-radius: 8px; }
 .dot:focus-visible, .row:focus-within { outline: 2px solid var(--orca-accent); outline-offset: 1px; }
 #list { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 2px 14px; }
@@ -493,7 +498,7 @@ select { font-size: 12px; }
       <select id="rule"><option value="none">no pauses</option><option value="layer1">first layer only</option><option value="first">first use of each color</option><option value="all">every change</option></select>
     </label>
   </div>
-  <div id="track"><div id="colors"></div><div id="dots"></div></div>
+  <div id="track"></div>
   <div id="list"></div>
 </div>
 <script>
@@ -552,11 +557,14 @@ function render() {
 
   // Moving focus with the redraw keeps the keyboard usable after each toggle.
   const focused = document.activeElement && document.activeElement.dataset.key;
-  $("colors").replaceChildren(); $("dots").replaceChildren(); $("list").replaceChildren(); $("byColor").replaceChildren();
+  $("track").replaceChildren(); $("list").replaceChildren(); $("byColor").replaceChildren();
 
   const stops = [0, ...plate.changes.map(c => c.where), 1];
-  [plate.start, ...plate.changes.map(c => c.to)].forEach((f, i) => {
-    const bar = make("i"); bar.style.background = filament(f).color; bar.style.flex = (stops[i + 1] - stops[i]) + " 1 0"; $("colors").append(bar);
+  const segments = [plate.start, ...plate.changes.map(c => c.to)].map((f, i) => {
+    const seg = make("div", "seg"), bar = make("i");
+    bar.style.background = filament(f).color; seg.style.flex = Math.sqrt(stops[i + 1] - stops[i]) * 10 + " 0 0px";
+    seg.append(bar); $("track").append(seg);
+    return seg;
   });
 
   for (const f of [...new Set(plate.changes.map(c => c.to))].sort((a, b) => a - b)) {
@@ -571,7 +579,7 @@ function render() {
   plate.changes.forEach((c, i) => {
     const text = "Layer " + c.layer + ", " + named(c.from) + " to " + named(c.to);
     const dot = make("button", "dot" + (on.has(i) ? " on" : ""));
-    dot.style.left = c.where * 100 + "%"; dot.dataset.key = "d" + i;
+    dot.dataset.key = "d" + i;
     dot.title = text + (on.has(i) ? ": pauses here" : ": click to pause here");
     dot.setAttribute("aria-label", text); dot.setAttribute("aria-pressed", on.has(i));
     dot.onclick = () => toggle(i);
@@ -579,7 +587,9 @@ function render() {
     box.type = "checkbox"; box.checked = on.has(i); box.dataset.key = "c" + i; box.onchange = () => toggle(i);
     row.append(box, swatch(c.from), "→", swatch(c.to), "Layer " + c.layer, make("span", "muted", time(c.minute)));
     dot.onmouseenter = () => row.classList.add("hot"); dot.onmouseleave = () => row.classList.remove("hot");
-    $("dots").append(dot); $("list").append(row);
+    segments[i + 1].append(dot);
+    if (!i || plate.changes[i - 1].layer !== c.layer) segments[i + 1].append(make("small", "", "L" + c.layer));
+    $("list").append(row);
   });
   document.querySelectorAll("#main button, #list input").forEach(e => e.disabled = state.slicing);
   const back = focused && document.querySelector('[data-key="' + focused + '"]');
