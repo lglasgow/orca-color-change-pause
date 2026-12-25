@@ -18,10 +18,12 @@ Needs OrcaSlicer 2.5 or later with plugin support (developed against 2.5.4).
 Slice a multicolor plate and the panel opens under the preview.
 
 - Click a dot on the timeline, or tick a row, to pause just before that color change. The timeline is spaced so every dot is easy to click, so it isn't to scale. The rows show when each change happens.
-- **Before [color]** pauses every time that filament loads.
 - **First layer** pauses only at color changes on layer 1, so you can clear stray filament off the bed before the next color goes down. When printing by object, that covers the first object only.
-- **First use of each color**, **All** and **None** also set everything at once.
-- **New slices start with** sets the default for future slices.
+- **All** and **None** set everything at once. The button that matches your current picks is highlighted.
+- **More** has the rest:
+  - **Every time [filament] loads** pauses before each change to that filament.
+  - **First use of each color** pauses the first time each new filament loads.
+  - **New slices start with** sets the default for future slices.
 
 You don't need to slice again after changing pauses. If you do, your picks are kept as long as the color changes are on the same layers.
 

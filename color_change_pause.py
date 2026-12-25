@@ -6,7 +6,7 @@
 # name = "Color Change Pause"
 # description = "Pick which color changes your printer pauses at, from a timeline docked in the Preview."
 # author = "lglasgow"
-# version = "0.1.4"
+# version = "0.1.5"
 # ///
 """Pause a multicolor print at chosen color changes.
 
@@ -470,10 +470,20 @@ body { margin: 0; padding: 10px 14px; font-size: 13px; }
 [hidden] { display: none !important; }
 #bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 10px; }
 #count { font-weight: 600; margin-right: auto; }
-button { padding: 4px 10px; font-size: 12px; cursor: pointer; }
+button { cursor: pointer; }
 button:disabled { opacity: .5; cursor: default; }
-label { color: var(--orca-muted); font-size: 12px; }
-select { font-size: 12px; }
+/* Orca paints every button in its accent color; here that is kept for the selected one. */
+#bar button, #menu button { padding: 4px 12px; font-size: 12px; color: var(--orca-fg); background: transparent; border: 1px solid var(--orca-border); border-radius: 4px; }
+#bar button:hover, #menu button:hover { background: var(--orca-border); filter: none; }
+#bar button[aria-pressed="true"] { color: var(--orca-accent-fg); background: var(--orca-accent); border-color: var(--orca-accent); }
+#bar button:focus-visible, #menu button:focus-visible, #rule:focus-visible { outline: 2px solid var(--orca-accent); outline-offset: 2px; }
+#main { position: relative; }
+#menu { position: absolute; z-index: 2; top: 34px; right: 0; width: min(400px, 100%); max-height: calc(100vh - 56px); overflow-y: auto; padding: 6px;
+  background: var(--orca-bg); border: 1px solid var(--orca-muted); border-radius: 6px; }
+#menu button { display: flex; align-items: center; gap: 6px; width: 100%; border-color: transparent; text-align: left; }
+#menu button[aria-pressed="true"]::after { content: "\2713"; margin-left: auto; }
+#menu label { display: flex; align-items: center; gap: 8px; margin-top: 6px; padding: 8px 12px 4px; border-top: 1px solid var(--orca-border); font-size: 12px; }
+#rule { flex: 1; font-size: 12px; }
 .muted { color: var(--orca-muted); }
 #notice { margin: 0 0 8px; padding: 6px 8px; border: 1px solid var(--orca-accent); border-radius: 4px; }
 #track { display: flex; margin-bottom: 8px; padding: 2px 10px 12px; overflow-x: auto; }
@@ -494,19 +504,21 @@ select { font-size: 12px; }
 .row .muted { margin-left: auto; white-space: nowrap; }
 .swatch { display: inline-block; min-width: 18px; height: 18px; padding: 0 3px; border: 1px solid var(--orca-muted); border-radius: 3px; flex: none;
   font-size: 11px; font-weight: 600; line-height: 16px; text-align: center; }
-#byColor { display: contents; }
-#byColor button { display: inline-flex; align-items: center; gap: 5px; }
+#byColor { display: grid; grid-template-columns: 1fr 1fr; }
 </style></head><body>
 <p id="notice" role="status" hidden></p>
 <div id="empty"></div>
 <div id="main" hidden>
   <div id="bar">
     <span id="count"></span>
-    <span id="byColor"></span>
     <button data-pick="layer1">First layer</button>
-    <button data-pick="first">First use of each color</button>
     <button data-pick="all">All</button>
     <button data-pick="none">None</button>
+    <button id="more" aria-expanded="false" aria-controls="menu">More &#9662;</button>
+  </div>
+  <div id="menu" hidden>
+    <div id="byColor"></div>
+    <button data-pick="first">First use of each color</button>
     <label>New slices start with
       <select id="rule"><option value="none">no pauses</option><option value="layer1">first layer only</option><option value="first">first use of each color</option><option value="all">every change</option></select>
     </label>
@@ -541,12 +553,21 @@ function toggle(i) {
 }
 
 function firstUses() {
-  const seen = new Set([state.plate.start]), set = new Set();
-  state.plate.changes.forEach((c, i) => { if (!seen.has(c.to)) { seen.add(c.to); set.add(i); } });
-  return set;
+  const seen = new Set([state.plate.start]);
+  return state.plate.changes.flatMap((c, i) => seen.has(c.to) ? [] : (seen.add(c.to), [i]));
 }
 
-const firstLayer = () => state.plate.changes.flatMap((c, i) => c.layer === 1 ? [i] : []);
+const choices = {
+  layer1: () => state.plate.changes.flatMap((c, i) => c.layer === 1 ? [i] : []),
+  first: firstUses,
+  all: () => state.plate.changes.map((_, i) => i),
+  none: () => [],
+};
+
+function showMenu(open) {
+  $("menu").hidden = !open;
+  $("more").setAttribute("aria-expanded", open);
+}
 
 function emptyText() {
   if (state.slicing) return "Slicing…";
@@ -582,7 +603,7 @@ function render() {
 
   for (const f of [...new Set(plate.changes.map(c => c.to))].sort((a, b) => a - b)) {
     const mine = plate.changes.flatMap((c, i) => c.to === f ? [i] : []), all = mine.every(i => on.has(i));
-    const b = make("button"); b.append("Before", swatch(f)); b.dataset.key = "f" + f; b.setAttribute("aria-pressed", all);
+    const b = make("button"); b.append("Every time", swatch(f), "loads"); b.dataset.key = "f" + f; b.setAttribute("aria-pressed", all);
     b.title = (all ? "Remove the pauses" : "Pause") + " every time " + named(f) + " loads";
     b.setAttribute("aria-label", b.title);
     b.onclick = () => { const set = new Set(on); mine.forEach(i => all ? set.delete(i) : set.add(i)); pick(set); };
@@ -604,14 +625,20 @@ function render() {
     if (!i || plate.changes[i - 1].layer !== c.layer) segments[i + 1].append(make("small", "", "L" + c.layer));
     $("list").append(row);
   });
-  document.querySelectorAll("#main button, #list input").forEach(e => e.disabled = state.slicing);
+  document.querySelectorAll("[data-pick]").forEach(b => {
+    const set = choices[b.dataset.pick]();
+    b.setAttribute("aria-pressed", set.length === on.size && set.every(i => on.has(i)) && (on.size > 0 || b.dataset.pick === "none"));
+  });
+  document.querySelectorAll("#main button:not(#more), #list input").forEach(e => e.disabled = state.slicing);
   const back = focused && document.querySelector('[data-key="' + focused + '"]');
   if (back) back.focus();
 }
 
-document.querySelectorAll("[data-pick]").forEach(b => b.onclick = () => {
-  const kind = b.dataset.pick;
-  pick(kind === "all" ? state.plate.changes.keys() : kind === "layer1" ? firstLayer() : kind === "first" ? firstUses() : []);
+document.querySelectorAll("[data-pick]").forEach(b => b.onclick = () => pick(choices[b.dataset.pick]()));
+$("more").onclick = () => showMenu($("menu").hidden);
+document.addEventListener("pointerdown", e => { if (!e.target.closest("#menu, #more")) showMenu(false); });
+document.addEventListener("keydown", e => {
+  if (e.key === "Escape" && !$("menu").hidden) { showMenu(false); $("more").focus(); }
 });
 $("rule").onchange = e => send({ type: "rule", rule: e.target.value });
 orca.onMessage(data => { state = data; render(); });

@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.5 - 2026-12-24
+
+### Changed
+- Simpler button row: **First layer**, **All**, **None** and **More**. The per-filament buttons, **First use of each color** and **New slices start with** are now under **More**.
+- The per-filament buttons now read **Every time [filament] loads** instead of **Before [filament]**.
+
+### Added
+- The button that matches your current picks is highlighted.
+
 ## 0.1.4 - 2026-12-24
 
 ### Security
