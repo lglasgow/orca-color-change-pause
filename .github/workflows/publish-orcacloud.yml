@@ -1,0 +1,52 @@
+# Publishes each GitHub release to the plugin's Orca Cloud listing.
+# Based on https://cloud.orcaslicer.com/wiki/ (Publish from GitHub). Uses no stored secrets.
+name: Publish to Orca Cloud
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  id-token: write
+  contents: read
+
+env:
+  PUBLISH_URL: "https://api.orcaslicer.com/api/v1/plugin-publish/plugins/42b4d668-f317-49b7-ae33-1cc314e2de0d/releases"
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Publish release
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#v}"
+          in_file="$(sed -n 's/^# version = "\(.*\)"$/\1/p' color_change_pause.py)"
+          if [ "$version" != "$in_file" ]; then
+            echo "Release tag is $version but color_change_pause.py says $in_file" >&2
+            exit 1
+          fi
+          # Orca Cloud requires a target OS suffix on the file name.
+          cp color_change_pause.py color_change_pause_any.py
+          oidc_token="$(curl -sS --fail -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=orcacloud" | jq -r .value)"
+          changelog="$(jq -r '(.release.body // "")[0:4000]' "$GITHUB_EVENT_PATH")"
+          metadata="$(jq -cn --arg version "$version" --arg changelog "$changelog" \
+            '{version: $version} + (if $changelog == "" then {} else {changelog: $changelog} end)')"
+          # --form-string, because -F would treat a leading "@" or a ";" in the text specially.
+          status="$(curl -sS -o response.json -w '%{http_code}' \
+            -H "Authorization: Bearer $oidc_token" \
+            --form-string "metadata=$metadata" \
+            -F "files=@color_change_pause_any.py" \
+            "$PUBLISH_URL")"
+          if [ "$status" != "201" ]; then
+            echo "Publish failed with HTTP $status" >&2
+            jq -c '.error // .' response.json >&2 || true
+            exit 1
+          fi
+          # Run logs are public, so print only the status and version.
+          jq -c --arg status "$status" '{status: $status, version}' response.json
