@@ -72,7 +72,7 @@ class Base(unittest.TestCase):
         return r
 
     def without_slots(self, data):
-        return re.sub(rb"(?m)^; COLOR_CHANGE_PAUSE \d+\n.*\n.*\n", b"", data)
+        return re.sub(rb"(?m)^; CCP_SLOT \d+\n.*\n.*\n", b"", data)
 
 
 class Synthetic(Base):
@@ -88,7 +88,7 @@ class Synthetic(Base):
             p = self.file(gcode(tower)); self.slice(p)
             lines = open(p, "rb").read().split(b"\n")
             for i, l in enumerate(lines):
-                if l.startswith(b"; COLOR_CHANGE_PAUSE"): self.assertEqual(lines[i + 3], first)
+                if l.startswith(b"; CCP_SLOT"): self.assertEqual(lines[i + 3], first)
 
     def test_toggle_keeps_every_other_byte(self):
         src = gcode(); p = self.file(src); self.slice(p); size = os.path.getsize(p)
@@ -139,7 +139,7 @@ class Synthetic(Base):
     def test_does_not_write_through_a_planted_link(self):
         other = self.file(b"precious", "other.txt"); p = self.file(gcode())
         os.symlink(other, p + ".pauses"); self.assertEqual(self.slice(p)[0], "ok")
-        self.assertEqual(open(other, "rb").read(), b"precious"); self.assertIn(b"COLOR_CHANGE_PAUSE", open(p, "rb").read())
+        self.assertEqual(open(other, "rb").read(), b"precious"); self.assertIn(b"CCP_SLOT", open(p, "rb").read())
         self.assertFalse(os.path.islink(p)); self.assertFalse(os.path.lexists(p + ".pauses"))
 
     def test_only_hex_colors_reach_the_page(self):
@@ -157,6 +157,18 @@ class Synthetic(Base):
         self.assertEqual(len(self.s.shown()[1]["changes"]), 1)
         self.event("PlateSelected", index=0); self.assertEqual(len(self.s.shown()[1]["changes"]), 4)
         self.event("PlateDeleted", index=0); self.assertEqual(len(self.s.shown()[1]["changes"]), 1)
+
+    def test_slots_use_no_orca_tags_except_the_pause(self):
+        # Orca matches most of these by prefix. "; COLOR_CHANGE..." recolored filament 1 in the preview.
+        tags = ("FEATURE:", "TYPE:", "WIPE_", "LAYER_", "LINE_WIDTH", "HEIGHT:", "WIDTH:", "CHANGE_LAYER", "COLOR_CHANGE",
+                "PAUSE_PRINT", "CUSTOM_GCODE", "MANUAL_TOOL_CHANGE", "PA_CHANGE", "FLUSH_", "VFLUSH_", "EXTERNAL_PURGE",
+                "SKIPPABLE_", "SKIPTYPE", "MACHINE_", "NOZZLE_CHANGE", "CP_TOOLCHANGE", "Z_HEIGHT", "Z:", "CONFIG_BLOCK",
+                "VT", "VG1", "VM109", "_", "@")
+        for bambu in (True, False):
+            for on in (True, False):
+                lines = self.m.slot(0, ["M400 U1"], on, bambu).decode().splitlines()
+                tagged = [l for l in lines if l.startswith(";") and l[1:].strip().startswith(tags)]
+                self.assertEqual(tagged, [lines[1]] if on else [])
 
     def test_panel_opens_and_reopens_after_closing(self):
         p = self.file(gcode()); self.slice(p); self.assertEqual(len(self.orca.panels), 1)

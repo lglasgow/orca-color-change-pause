@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.6 - 2026-12-25
+
+### Fixed
+- On Bambu printers, the preview could show filament 1 in another filament's color. The label the plugin wrote at each color change began with one of Orca's own tags. Only the preview was wrong: the filament changes and print moves in the sliced file were not affected.
+
 ## 0.1.5 - 2026-12-24
 
 ### Changed

@@ -6,7 +6,7 @@
 # name = "Color Change Pause"
 # description = "Pick which color changes your printer pauses at, from a timeline docked in the Preview."
 # author = "lglasgow"
-# version = "0.1.5"
+# version = "0.1.6"
 # ///
 """Pause a multicolor print at chosen color changes.
 
@@ -28,7 +28,9 @@ SLICE_CAP = "Color Change Pause"
 PANEL_CAP = "Open pause panel"
 RULES = ("none", "layer1", "first", "all")
 
-MARK = b"; COLOR_CHANGE_PAUSE "
+# Orca acts on comments that start with its own tags, such as "; COLOR_CHANGE", so this must not.
+MARK = b"; CCP_SLOT "
+OLD_MARK = b"; COLOR_CHANGE_PAUSE "   # up to 0.1.5
 CP_START = b"; CP TOOLCHANGE START"
 FILAMENT_END = b"; filament end gcode"
 LAYER_MARKS = (b"; CHANGE_LAYER", b";LAYER_CHANGE")
@@ -80,7 +82,7 @@ def scan(path):
         for line in f:
             head = line[:1]
             if head == b";":
-                if line.startswith(MARK):
+                if line.startswith((MARK, OLD_MARK)):
                     raise ValueError("this G-code already contains color change pauses")
                 if line.startswith(LAYER_MARKS):
                     layer += 1
