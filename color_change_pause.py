@@ -6,7 +6,7 @@
 # name = "Color Change Pause"
 # description = "Pick which color changes your printer pauses at, from a timeline docked in the Preview."
 # author = "lglasgow"
-# version = "0.1.6"
+# version = "0.1.7"
 # ///
 """Pause a multicolor print at chosen color changes.
 
@@ -32,6 +32,7 @@ RULES = ("none", "layer1", "first", "all")
 MARK = b"; CCP_SLOT "
 OLD_MARK = b"; COLOR_CHANGE_PAUSE "   # up to 0.1.5
 CP_START = b"; CP TOOLCHANGE START"
+NOZZLE_CHANGE_END = b"; NOZZLE_CHANGE_END"
 FILAMENT_END = b"; filament end gcode"
 LAYER_MARKS = (b"; CHANGE_LAYER", b";LAYER_CHANGE")
 BAMBU_LOAD = re.compile(rb"M620 S(\d+)")
@@ -88,6 +89,12 @@ def scan(path):
                     layer += 1
                 elif line.startswith(CP_START):
                     anchor = {"bambu": (2, offset), "tool": (2, offset)}
+                elif line.startswith(NOZZLE_CHANGE_END):
+                    # On a nozzle swap the old nozzle first prints a strip on the prime tower. Pause after
+                    # it: Orca grays out a layer when something prints between a pause and the tool change.
+                    for kind, spot in anchor.items():
+                        if spot is not None and spot[0] == 2:
+                            anchor[kind] = (3, offset + len(line))
                 elif line.startswith(FILAMENT_END):
                     # Without a prime tower this is where the change begins.
                     for kind, spot in anchor.items():

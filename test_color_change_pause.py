@@ -90,6 +90,17 @@ class Synthetic(Base):
             for i, l in enumerate(lines):
                 if l.startswith(b"; CCP_SLOT"): self.assertEqual(lines[i + 3], first)
 
+    def test_nozzle_swap_pauses_after_the_old_nozzles_tower_strip(self):
+        strip = (b"; CP TOOLCHANGE START\n; NOZZLE_CHANGE_START OF1 NF2 ON0 NN1\nG1 X1 E1\n"
+                 b"; NOZZLE_CHANGE_END OF1 NF2 ON0 NN1\nM400\nM104 T1 S25 N0\n")
+        src = gcode(True).replace(b"; CP TOOLCHANGE START\n", strip, 1)
+        p = self.file(src); self.slice(p); data = open(p, "rb").read()
+        self.assertEqual(self.without_slots(data), src)
+        lines = data.split(b"\n"); at = [i for i, l in enumerate(lines) if l.startswith(b"; CCP_SLOT")]
+        self.assertEqual((lines[at[0] - 1], lines[at[0] + 3]), (b"; NOZZLE_CHANGE_END OF1 NF2 ON0 NN1", b"M400"))
+        # The other changes stay on the same nozzle, so they still pause before the tower.
+        self.assertEqual([lines[i + 3] for i in at[1:]], [b"; CP TOOLCHANGE START"] * 3)
+
     def test_toggle_keeps_every_other_byte(self):
         src = gcode(); p = self.file(src); self.slice(p); size = os.path.getsize(p)
         self.assertNotIn(b"\nM400 U1", open(p, "rb").read())

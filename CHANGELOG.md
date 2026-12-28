@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.7 - 2026-12-27
+
+### Fixed
+- On dual-nozzle Bambu printers, the preview showed a whole layer in dark gray when a pause was on at a change between the left and right nozzles. The pause now comes after the old nozzle's last strip on the prime tower. It is still before that nozzle cools down and before the new color loads.
+
 ## 0.1.6 - 2026-12-25
 
 ### Fixed
