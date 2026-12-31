@@ -6,7 +6,7 @@
 # name = "Color Change Pause"
 # description = "Pick which color changes your printer pauses at, from a timeline docked in the Preview."
 # author = "lglasgow"
-# version = "0.1.7"
+# version = "0.1.8"
 # ///
 """Pause a multicolor print at chosen color changes.
 
@@ -37,16 +37,20 @@ FILAMENT_END = b"; filament end gcode"
 LAYER_MARKS = (b"; CHANGE_LAYER", b";LAYER_CHANGE")
 BAMBU_LOAD = re.compile(rb"M620 S(\d+)")
 TOOL = re.compile(rb"T(\d+)\s*(?:;.*)?$")
+# Eases the filament pressure while the printer waits, where Orca only retracts after the pause.
+RETRACT, UNRETRACT = "G1 E-1 F1800", "G1 E1 F1800"
 REMAINING = re.compile(rb"M73 .*?\bR(\d+)")
 SETTINGS = {
     b"; filament_colour = ": "colors",
     b"; filament_type = ": "types",
     b"; machine_pause_gcode = ": "pause",
     b"; printer_model = ": "printer",
+    b"; use_relative_e_distances = ": "relative",
 }
 SETTING_PREFIXES = tuple(SETTINGS)
 # Bambu uses 255 and 65535 for "unload"; Orca uses T1000 and up for nozzle control.
 MAX_FILAMENT = 200
+SWAP = 4   # rank of the insertion point at a nozzle swap
 HEX_COLOR = re.compile(r"#[0-9A-Fa-f]{6}")
 
 
@@ -58,12 +62,12 @@ class PlateChanged(Exception):
 
 def scan(path):
     """Find every color change and the byte offset where its pause slot belongs."""
-    info = {"colors": "", "types": "", "pause": "", "printer": ""}
+    info = {"colors": "", "types": "", "pause": "", "printer": "", "relative": ""}
     bambu, tools = [], []
     layer = 0
     offset = 0
     remaining = longest = None
-    # Best insertion point seen since the last load, per command family.
+    # Best insertion point seen since the last load, per command family: (rank, offset).
     anchor = {"bambu": None, "tool": None}
     current = {"bambu": None, "tool": None}
 
@@ -77,7 +81,7 @@ def scan(path):
         if previous is None or previous == filament or layer == 0:
             return
         out.append({"at": spot[1] if spot else offset, "layer": layer, "from": previous,
-                    "to": filament, "remaining": remaining})
+                    "to": filament, "remaining": remaining, "swap": bool(spot) and spot[0] == SWAP})
 
     with open(path, "rb") as f:
         for line in f:
@@ -92,14 +96,19 @@ def scan(path):
                 elif line.startswith(NOZZLE_CHANGE_END):
                     # On a nozzle swap the old nozzle first prints a strip on the prime tower. Pause after
                     # it: Orca grays out a layer when something prints between a pause and the tool change.
+                    # Not any later, because Orca turns the old nozzle's heat down next.
                     for kind, spot in anchor.items():
                         if spot is not None and spot[0] == 2:
-                            anchor[kind] = (3, offset + len(line))
+                            anchor[kind] = (SWAP, offset + len(line))
                 elif line.startswith(FILAMENT_END):
                     # Without a prime tower this is where the change begins.
                     for kind, spot in anchor.items():
                         if spot is None or spot[0] < 2:
                             anchor[kind] = (1, offset)
+                    # With one, Bambu G-code has retracted and lifted the nozzle by now, so pausing here
+                    # leaves less of a string than pausing where the last line ended.
+                    if anchor["bambu"][0] == 2:
+                        anchor["bambu"] = (3, offset)
                 elif line.startswith(SETTING_PREFIXES):
                     key, _, value = line.partition(b" = ")
                     info[SETTINGS[key + b" = "]] = value.strip().decode("utf-8", "replace")
@@ -124,6 +133,8 @@ def scan(path):
         left = change.pop("remaining")
         change["minute"] = None if left is None else longest - left
         change["where"] = change["at"] / offset if offset else 0
+        # The retraction is a relative move; in absolute mode the same command would mean something else.
+        change["retract"] = change.pop("swap") and is_bambu and info["relative"] == "1"
     return {
         "changes": changes,
         "start": changes[0]["from"] if changes else None,
@@ -164,6 +175,13 @@ def slot(number, commands, on, is_bambu):
     return ("\n".join(lines) + "\n").encode()
 
 
+def plate_slot(plate, number, on):
+    commands = plate["pause"]
+    if plate["changes"][number]["retract"]:
+        commands = [RETRACT, *commands, UNRETRACT]
+    return slot(number, commands, on, plate["bambu"])
+
+
 def insert_slots(path, plate, picked):
     """Add one slot per color change and record where each ended up."""
     temp = path + ".pauses"
@@ -175,7 +193,7 @@ def insert_slots(path, plate, picked):
         with open(path, "rb") as src, open(temp, "xb") as dst:
             for i, change in enumerate(plate["changes"]):
                 copy_bytes(src, dst, change["at"] - src.tell())
-                data = slot(i, plate["pause"], i in picked, plate["bambu"])
+                data = plate_slot(plate, i, i in picked)
                 change["slot"] = change["at"] + shift
                 dst.write(data)
                 shift += len(data)
@@ -201,13 +219,13 @@ def switch_slots(path, plate, picked):
     """Turn slots on or off in place, after checking that every slot is where we left it."""
     with open(path, "r+b") as f:
         for i, change in enumerate(plate["changes"]):
-            expected = slot(i, plate["pause"], i in plate["picked"], plate["bambu"])
+            expected = plate_slot(plate, i, i in plate["picked"])
             f.seek(change["slot"])
             if f.read(len(expected)) != expected:
                 raise PlateChanged
         for i in sorted(picked ^ plate["picked"]):
             f.seek(plate["changes"][i]["slot"])
-            f.write(slot(i, plate["pause"], i in picked, plate["bambu"]))
+            f.write(plate_slot(plate, i, i in picked))
 
 
 def picks_for_rule(rule, plate):

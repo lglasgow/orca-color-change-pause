@@ -72,7 +72,7 @@ class Base(unittest.TestCase):
         return r
 
     def without_slots(self, data):
-        return re.sub(rb"(?m)^; CCP_SLOT \d+\n.*\n.*\n", b"", data)
+        return re.sub(rb"(?m)^; CCP_SLOT \d+\n.*\n(?:;?G1 E-1 F1800 ?\n.*\n;?G1 E1 F1800 ?\n|.*\n)", b"", data)
 
 
 class Synthetic(Base):
@@ -84,22 +84,31 @@ class Synthetic(Base):
                 self.assertEqual([c["minute"] for c in info["changes"]], [0, 10, 20, 30])
 
     def test_slot_goes_before_the_change(self):
-        for tower, first in ((True, b"; CP TOOLCHANGE START"), (False, b"; filament end gcode ")):
-            p = self.file(gcode(tower)); self.slice(p)
+        # Bambu: after the retraction and lift. Others: before the tower, where they may still ram filament.
+        for tower, bambu, first in ((True, True, b"; filament end gcode "), (False, True, b"; filament end gcode "),
+                                    (True, False, b"; CP TOOLCHANGE START"), (False, False, b"; filament end gcode ")):
+            p = self.file(gcode(tower, bambu)); self.slice(p)
             lines = open(p, "rb").read().split(b"\n")
             for i, l in enumerate(lines):
                 if l.startswith(b"; CCP_SLOT"): self.assertEqual(lines[i + 3], first)
 
-    def test_nozzle_swap_pauses_after_the_old_nozzles_tower_strip(self):
+    def test_nozzle_swap_retracts_around_the_pause(self):
         strip = (b"; CP TOOLCHANGE START\n; NOZZLE_CHANGE_START OF1 NF2 ON0 NN1\nG1 X1 E1\n"
                  b"; NOZZLE_CHANGE_END OF1 NF2 ON0 NN1\nM400\nM104 T1 S25 N0\n")
-        src = gcode(True).replace(b"; CP TOOLCHANGE START\n", strip, 1)
-        p = self.file(src); self.slice(p); data = open(p, "rb").read()
-        self.assertEqual(self.without_slots(data), src)
-        lines = data.split(b"\n"); at = [i for i, l in enumerate(lines) if l.startswith(b"; CCP_SLOT")]
-        self.assertEqual((lines[at[0] - 1], lines[at[0] + 3]), (b"; NOZZLE_CHANGE_END OF1 NF2 ON0 NN1", b"M400"))
-        # The other changes stay on the same nozzle, so they still pause before the tower.
-        self.assertEqual([lines[i + 3] for i in at[1:]], [b"; CP TOOLCHANGE START"] * 3)
+        for relative in (True, False):
+            src = gcode(True).replace(b"; CP TOOLCHANGE START\n", strip, 1)
+            if relative: src = src.replace(b"; HEADER\n", b"; HEADER\n; use_relative_e_distances = 1\n")
+            self.s.plates.clear(); p = self.file(src); self.slice(p); size = os.path.getsize(p)
+            self.assertNotIn(b"\nG1 E-1", open(p, "rb").read())
+            self.s.pick({0, 1}); data = open(p, "rb").read()
+            self.assertEqual((len(data), self.without_slots(data)), (size, src))
+            lines = data.split(b"\n"); at = [i for i, l in enumerate(lines) if l.startswith(b"; CCP_SLOT")]
+            pause = [b"G1 E-1 F1800 ", b"M400 U1 ", b"G1 E1 F1800 "] if relative else [b"M400 U1 "]
+            self.assertEqual(lines[at[0] - 1], b"; NOZZLE_CHANGE_END OF1 NF2 ON0 NN1")
+            self.assertEqual(lines[at[0] + 2:at[0] + 3 + len(pause)], pause + [b"M400"])
+            # The other changes stay on the same nozzle: Orca has already retracted there.
+            self.assertEqual(lines[at[1] + 2:at[1] + 4], [b"M400 U1 ", b"; filament end gcode "])
+            self.s.pick(set()); self.assertNotIn(b"\nG1 E-1", open(p, "rb").read())
 
     def test_toggle_keeps_every_other_byte(self):
         src = gcode(); p = self.file(src); self.slice(p); size = os.path.getsize(p)

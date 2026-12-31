@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.8 - 2026-12-31
+
+### Changed
+- Less stringing at pauses on Bambu printers. With a prime tower, the pause now comes after Orca has retracted the filament and lifted the nozzle, instead of right where the last line ended.
+- At a change between the left and right nozzles, the plugin retracts 1 mm before the pause and pushes it back after you press Resume.
+
 ## 0.1.7 - 2026-12-27
 
 ### Fixed
